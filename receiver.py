@@ -18,7 +18,7 @@ import threading
 import time
 
 from config import MyLog
-from pi_model import detect_pi5
+from pi_model import detect_pi5, lgpio_chip_candidates
 
 # GPIO libraries are only needed on real hardware. Import lazily, and detect
 # the Pi model independently below, so the decoder classes stay unit-testable
@@ -37,7 +37,7 @@ except ImportError:
 
 # ── Pi model detection (see note above) ────────────────────────────────────
 IS_PI5 = detect_pi5() if sys.platform.startswith("linux") else False
-LGPIO_CHIP = 4   # gpiochip number for lgpio (Pi 5): 4 on older kernels, 0 on newer
+LGPIO_CHIP = 4   # gpiochip number for lgpio (Pi 5); resolved by label at startup
 
 
 # ── RTS protocol constants (must match Shutter.sendCommand exactly) ─────────
@@ -640,7 +640,7 @@ class Receiver(threading.Thread, MyLog):
                 raise RuntimeError("lgpio module not available on this Pi 5")
             global LGPIO_CHIP
             last_error = None
-            for chip in (4, 0):
+            for chip in lgpio_chip_candidates():
                 try:
                     self._lgpio_handle = lgpio.gpiochip_open(chip)
                     LGPIO_CHIP = chip

@@ -41,6 +41,16 @@ class CpuinfoRevisionTest(unittest.TestCase):
 
 
 class Rp1GpiochipTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(pi_model, "find_rp1_gpiochip", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_rp1_label_is_rp1(self):
+        with mock.patch.object(pi_model, "find_rp1_gpiochip", return_value=15), \
+             mock.patch.object(pi_model.os, "stat", side_effect=OSError):
+            self.assertTrue(pi_model.has_rp1_gpiochip())
+
     def test_gpiochip4_symlinked_to_gpiochip0_is_not_rp1(self):
         with mock.patch.object(pi_model.os, "stat", return_value=FakeStat(0x100)):
             self.assertFalse(pi_model.has_rp1_gpiochip())
@@ -53,6 +63,23 @@ class Rp1GpiochipTest(unittest.TestCase):
     def test_missing_gpiochip4_is_not_rp1(self):
         with mock.patch.object(pi_model.os, "stat", side_effect=OSError):
             self.assertFalse(pi_model.has_rp1_gpiochip())
+
+
+class LgpioChipLookupTest(unittest.TestCase):
+    def test_rp1_found_by_label_on_dynamic_chip_number(self):
+        # Issue #181: kernel 6.12 numbered the RP1 as gpiochip15.
+        labels = {11: "gpio-brcmstb@107d517c00", 12: "gpio-brcmstb@107d517c20",
+                  15: "pinctrl-rp1", 16: "cp210x"}
+        with mock.patch.object(pi_model, "list_gpiochips", return_value=sorted(labels)), \
+             mock.patch.object(pi_model, "read_gpiochip_label", side_effect=labels.get):
+            self.assertEqual(15, pi_model.find_rp1_gpiochip())
+            self.assertEqual([15], pi_model.lgpio_chip_candidates())
+
+    def test_falls_back_to_legacy_numbers_without_rp1_label(self):
+        with mock.patch.object(pi_model, "list_gpiochips", return_value=[0, 4]), \
+             mock.patch.object(pi_model, "read_gpiochip_label", return_value=None):
+            self.assertIsNone(pi_model.find_rp1_gpiochip())
+            self.assertEqual([4, 0], pi_model.lgpio_chip_candidates())
 
 
 class DetectPi5Test(unittest.TestCase):

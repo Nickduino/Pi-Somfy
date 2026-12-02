@@ -9,9 +9,16 @@
 # importable on a plain dev machine without ephem/pigpio/lgpio installed.
 
 import os
+import re
 
 PI5_MODEL_MARKERS = ("Pi 5", "Compute Module 5")
 BCM2712_PROCESSOR_ID = 4  # /proc/cpuinfo revision bits 12-15 for the Pi 5 SoC
+
+RP1_GPIOCHIP_LABEL = "pinctrl-rp1"
+LEGACY_RP1_GPIOCHIPS = (4, 0)  # older Pi 5 kernels used 4, newer ones 0
+# _IOR(0xB4, 0x01, struct gpiochip_info { char name[32]; char label[32]; __u32 lines; })
+GPIO_GET_CHIPINFO_IOCTL = 0x8044B401
+GPIOCHIP_INFO_SIZE = 68
 
 
 def read_device_tree_model():
@@ -50,14 +57,71 @@ def cpuinfo_is_pi5():
     return False
 
 
-def has_rp1_gpiochip():
-    """True when /dev/gpiochip4 is a real chip of its own (the RP1 on a Pi 5).
+def list_gpiochips():
+    """Sorted chip numbers of the /dev/gpiochipN devices present."""
+    try:
+        names = os.listdir('/dev')
+    except OSError:
+        return []
+    chips = []
+    for name in names:
+        match = re.match(r'gpiochip(\d+)$', name)
+        if match:
+            chips.append(int(match.group(1)))
+    return sorted(chips)
 
-    Raspberry Pi OS Bookworm ships a /dev/gpiochip4 compatibility symlink to
-    gpiochip0 on older boards, so mere existence proves nothing: a Pi Zero W
-    was being detected as a Pi 5 (issue #180). Comparing the device numbers
-    tells a genuine second chip apart from an alias of the first one.
+
+def read_gpiochip_label(chip):
+    """Kernel label of /dev/gpiochipN (e.g. "pinctrl-rp1"), or None."""
+    try:
+        import fcntl
+    except ImportError:  # not Linux
+        return None
+    try:
+        fd = os.open('/dev/gpiochip%d' % chip, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        info = bytearray(GPIOCHIP_INFO_SIZE)
+        fcntl.ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, info)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return bytes(info[32:64]).split(b'\0', 1)[0].decode('ascii', 'replace')
+
+
+def find_rp1_gpiochip():
+    """Number of the gpiochip driving the Pi 5 header (RP1), or None.
+
+    The kernel numbers gpiochips dynamically, so the RP1 has shown up as
+    gpiochip4, gpiochip0 and even gpiochip15 depending on the kernel
+    (issue #181). Its label is stable, so look it up by label instead.
     """
+    for chip in list_gpiochips():
+        if read_gpiochip_label(chip) == RP1_GPIOCHIP_LABEL:
+            return chip
+    return None
+
+
+def lgpio_chip_candidates():
+    """gpiochip numbers to try, in order, when opening the Pi 5 header with lgpio."""
+    chip = find_rp1_gpiochip()
+    if chip is not None:
+        return [chip]
+    return list(LEGACY_RP1_GPIOCHIPS)
+
+
+def has_rp1_gpiochip():
+    """True when an RP1 gpiochip (Pi 5) is present.
+
+    Prefers the chip label. Without it, falls back to checking that
+    /dev/gpiochip4 is a real chip of its own: Raspberry Pi OS Bookworm ships a
+    /dev/gpiochip4 compatibility symlink to gpiochip0 on older boards, so mere
+    existence proves nothing (a Pi Zero W was detected as a Pi 5, issue #180).
+    """
+    if find_rp1_gpiochip() is not None:
+        return True
     try:
         rp1 = os.stat('/dev/gpiochip4')
     except OSError:

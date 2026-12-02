@@ -3,6 +3,14 @@
 This add-on's version always matches the [Pi-Somfy](https://github.com/Nickduino/Pi-Somfy)
 release it's built on, so each entry below is what's new in that release.
 
+## 3.3.2
+
+- Raspberry Pi 5: the GPIO header chip (RP1) is now found by its name, `pinctrl-rp1`, instead
+  of guessing `gpiochip4` or `gpiochip0`. Recent kernels can number it differently, for example
+  `gpiochip15`, which stopped Pi-Somfy from starting
+  ([#181](https://github.com/Nickduino/Pi-Somfy/issues/181)).
+- The add-on now also passes `/dev/gpiochip15` into its container.
+
 ## 3.3.1
 
 - Pi-Somfy is now licensed under the GNU General Public License v3.0 (previously CC BY-NC-SA 4.0).

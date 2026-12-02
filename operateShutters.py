@@ -58,10 +58,10 @@ import socket
 # ── Pi model detection & GPIO library selection ─────────────────────────────
 # Pi 5 uses the RP1 southbridge chip which is incompatible with pigpio.
 # We use lgpio (which works via /dev/gpiochip*) on Pi 5, and pigpio elsewhere.
-from pi_model import detect_pi5
+from pi_model import detect_pi5, lgpio_chip_candidates
 
 IS_PI5 = False if WINDOWS else detect_pi5()
-LGPIO_CHIP = 4   # gpiochip number for lgpio (Pi 5): 4 on older kernels, 0 on newer
+LGPIO_CHIP = 4   # gpiochip number for lgpio (Pi 5); resolved by label in startGPIO
 
 if IS_PI5:
     import lgpio
@@ -584,9 +584,9 @@ class operateShutters(MyLog):
     def startGPIO(self):
        if IS_PI5:
            global LGPIO_CHIP
-           # lgpio accesses /dev/gpiochip* directly — no daemon needed
-           # Try gpiochip4 first (older Pi 5 kernels), then gpiochip0 (newer kernels)
-           for chip in [4, 0]:
+           # lgpio accesses /dev/gpiochip* directly — no daemon needed.
+           # The RP1 chip number varies by kernel, so it is looked up by label.
+           for chip in lgpio_chip_candidates():
                try:
                    h = lgpio.gpiochip_open(chip)
                    lgpio.gpiochip_close(h)
